@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pain-Signal Lead Engine</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="title-row">
+          <h1>Pain-Signal Lead Engine</h1>
+          <div id="health-status" class="health-cluster" aria-live="polite">
+            <span class="status-dot" id="health-dot"></span>
+            <span id="health-text" class="mono-meta">Checking service</span>
+            <span class="cap-badge" id="badge-llm">LLM</span>
+            <span class="cap-badge" id="badge-telegram">Telegram</span>
+            <span class="cap-badge" id="badge-webhook">Webhook</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" id="btn-export-csv" class="btn btn-secondary">Export CSV</button>
+        <div class="run-control-wrap">
+          <button type="button" id="btn-toggle-run" class="btn btn-primary" aria-expanded="false" aria-controls="run-popover">
+            Run pipeline
+          </button>
+          <div id="run-popover" class="run-popover" hidden>
+            <form id="run-form" class="run-form">
+              <div class="run-field">
+                <label for="input-max-candidates">Max candidates</label>
+                <input id="input-max-candidates" name="max_candidates" type="number" min="1" max="100" value="10" class="mono-input" />
+              </div>
+              <label class="run-checkbox">
+                <input id="input-use-llm" name="use_llm" type="checkbox" checked />
+                <span>Use LLM qualifier</span>
+              </label>
+              <div class="run-popover-footer">
+                <button type="button" id="btn-cancel-run" class="btn btn-ghost">Cancel</button>
+                <button type="submit" id="btn-execute-run" class="btn btn-primary">
+                  <span class="spinner" id="run-spinner" hidden></span>
+                  <span id="run-submit-label">Start run</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div id="banner-notice" class="notice-banner" role="status" hidden></div>
+
+    <section class="metrics-grid" aria-label="Operational metrics">
+      <article class="metric-card">
+        <div class="metric-label">Hot leads (≥75)</div>
+        <div class="metric-value mono-num" id="stat-hot-leads">—</div>
+        <div class="metric-sub" id="stat-hot-sub">Loading</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Total qualified</div>
+        <div class="metric-value mono-num" id="stat-total-leads">—</div>
+        <div class="metric-sub" id="stat-total-sub">Loading</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Avg cost / lead</div>
+        <div class="metric-value mono-num" id="stat-avg-cost">—</div>
+        <div class="metric-sub mono-meta" id="stat-total-cost">Total —</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Last autonomous run</div>
+        <div class="metric-value mono-num" id="stat-last-run">—</div>
+        <div class="metric-sub" id="stat-last-run-status">Loading</div>
+      </article>
+    </section>
+
+    <section class="filter-bar" aria-label="Lead filters">
+      <div class="filter-search">
+        <label class="sr-only" for="filter-search">Search leads</label>
+        <input id="filter-search" type="search" placeholder="Search company, role, quote, pain..." autocomplete="off" />
+      </div>
+      <div class="filter-selects">
+        <label class="filter-group">
+          <span>Min score</span>
+          <select id="filter-min-score">
+            <option value="0">All</option>
+            <option value="75">≥75 Hot</option>
+            <option value="50">≥50 Warm+</option>
+          </select>
+        </label>
+        <label class="filter-group">
+          <span>Status</span>
+          <select id="filter-status">
+            <option value="all">All</option>
+            <option value="new">New</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </label>
+        <label class="filter-group">
+          <span>Source</span>
+          <select id="filter-source">
+            <option value="all">All</option>
+            <option value="arbeitnow">Arbeitnow</option>
+            <option value="remotive">Remotive</option>
+            <option value="remoteok">RemoteOK</option>
+          </select>
+        </label>
+        <label class="filter-group">
+          <span>Pain category</span>
+          <select id="filter-pain">
+            <option value="all">All</option>
+            <option value="ops_manual_work">Ops / Manual work</option>
+            <option value="data_reporting">Data &amp; Reporting</option>
+            <option value="crm_sales_ops">CRM / Sales Ops</option>
+            <option value="support_triage">Support Triage</option>
+            <option value="finance_backoffice">Finance / Back-office</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <main class="workbench">
+      <section class="leads-pane card" aria-label="Qualified leads queue">
+        <div class="pane-header">
+          <h2>Qualified leads</h2>
+          <span id="leads-count" class="mono-meta">0 leads</span>
+        </div>
+        <div class="table-wrap">
+          <table class="leads-table">
+            <thead>
+              <tr>
+                <th>Score</th>
+                <th>Company &amp; role</th>
+                <th>Pain</th>
+                <th>Source</th>
+                <th>Quote</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="leads-tbody">
+              <tr>
+                <td colspan="6" class="empty-cell">Loading leads...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="inspector-pane card" aria-label="Lead inspector">
+        <div id="inspector-empty" class="inspector-empty">
+          <p class="inspector-empty-title">Select a lead to inspect</p>
+          <p class="inspector-empty-sub">Click any row in the queue to review its verbatim buying signal, automation angle, outreach draft, and delivery audit.</p>
+        </div>
+
+        <div id="inspector-content" class="inspector-content" hidden>
+          <div class="inspector-head">
+            <div class="inspector-title-block">
+              <div class="inspector-company-row">
+                <h2 id="insp-company"></h2>
+                <a id="insp-domain-link" class="ext-link mono-meta" target="_blank" rel="noopener noreferrer" hidden></a>
+              </div>
+              <div class="inspector-role-row">
+                <span id="insp-role" class="insp-role"></span>
+                <span id="insp-location" class="insp-location"></span>
+                <a id="insp-job-link" class="ext-link" target="_blank" rel="noopener noreferrer" hidden>Job posting</a>
+              </div>
+            </div>
+            <div class="inspector-score-block">
+              <span id="insp-score-pill" class="score-pill"></span>
+              <span id="insp-tier-cost" class="mono-meta"></span>
+            </div>
+          </div>
+
+          <section class="insp-section">
+            <div class="insp-section-head">
+              <h3>Observed buying signal</h3>
+              <span id="insp-quote-badge" class="quote-badge"></span>
+            </div>
+            <blockquote id="insp-quote" class="signal-quote"></blockquote>
+            <details id="insp-excerpt-details" class="excerpt-details" hidden>
+              <summary>Raw job excerpt</summary>
+              <pre id="insp-raw-excerpt" class="raw-excerpt"></pre>
+            </details>
+          </section>
+
+          <section class="insp-section">
+            <h3>Operational pain &amp; automation angle</h3>
+            <p id="insp-pain-summary" class="insp-body"></p>
+            <div class="angle-box">
+              <div class="angle-row">
+                <span class="angle-label">Automation angle</span>
+                <p id="insp-automation-angle" class="insp-body"></p>
+              </div>
+              <div class="angle-row">
+                <span class="angle-label">Target decision-maker</span>
+                <span id="insp-decision-maker" class="insp-dm"></span>
+              </div>
+            </div>
+            <div id="insp-signals-wrap" class="pill-row"></div>
+          </section>
+
+          <section class="insp-section">
+            <div class="insp-section-head">
+              <h3>Outreach draft</h3>
+              <button type="button" id="btn-copy-outreach" class="btn btn-secondary btn-sm">Copy outreach</button>
+            </div>
+            <div class="outreach-box">
+              <div class="outreach-subject">
+                <span class="outreach-label">Subject:</span>
+                <span id="insp-outreach-subject"></span>
+              </div>
+              <pre id="insp-outreach-message" class="outreach-message"></pre>
+            </div>
+          </section>
+
+          <section class="insp-section">
+            <h3>Review actions</h3>
+            <div class="review-controls">
+              <label class="sr-only" for="insp-notes">Review note</label>
+              <input id="insp-notes" type="text" placeholder="Optional review note (saved with status)..." />
+              <div class="review-buttons">
+                <button type="button" id="btn-approve" class="btn btn-approve">Approve</button>
+                <button type="button" id="btn-reject" class="btn btn-reject">Reject</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="insp-section">
+            <h3>Enrichment &amp; delivery audit</h3>
+            <div class="enrichment-box" id="insp-enrichment"></div>
+            <div id="insp-tech-stack" class="pill-row"></div>
+            <div class="deliveries-wrap">
+              <div class="deliveries-title">Delivery log</div>
+              <ul id="insp-deliveries" class="deliveries-list"></ul>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </main>
+
+    <section class="runs-section card" aria-label="Pipeline runs and observability log">
+      <div class="pane-header">
+        <h2>Pipeline runs &amp; observability log</h2>
+        <span id="runs-count" class="mono-meta">Last 15 runs</span>
+      </div>
+      <div class="table-wrap">
+        <table class="runs-table">
+          <thead>
+            <tr>
+              <th>Run ID</th>
+              <th>Trigger</th>
+              <th>Status</th>
+              <th>Fetched → Pre → New → Qual → Hot</th>
+              <th>Duration</th>
+              <th>Total cost</th>
+              <th>Errors</th>
+            </tr>
+          </thead>
+          <tbody id="runs-tbody">
+            <tr>
+              <td colspan="7" class="empty-cell">Loading pipeline runs...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
